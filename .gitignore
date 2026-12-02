@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+backend/.venv/
+backend/build/
+backend/dist/
+.pytest_cache/
+
+# Runtime data (database, uploaded media, logs)
+data/
+backend/data/
+
+# Frontend (built into the Python package)
+node_modules/
+*.tsbuildinfo
+backend/mh_alert/static/
+
+# Build output
+dist/
+
+.env
