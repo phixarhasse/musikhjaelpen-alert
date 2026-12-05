@@ -47,6 +47,26 @@ async def test_burst_between_polls_alerts_each_donation_oldest_first(db):
     assert [a[1] for a in alerts] == [i * 10 for i in range(4, 12)]
 
 
+async def test_reset_forgets_stored_data_and_rebaselines_without_alerting(db):
+    mh = FakeMH([donation(1)])
+    poller, alerts = make_poller(db, mh)
+    await poller.tick()
+    mh.add(donation(2))
+    await poller.tick()
+    assert len(alerts) == 1
+
+    _, deleted = await poller.reset()
+    assert deleted == 2
+    assert poller.status.detected_total == 0
+
+    mh.add(donation(3))
+    await poller.tick()  # new baseline, including donation 3
+    assert len(alerts) == 1
+    mh.add(donation(4))
+    await poller.tick()
+    assert [a[0] for a in alerts[1:]] == ["Donor 4"]
+
+
 async def test_restart_does_not_realert(db):
     mh = FakeMH([donation(1)])
     poller, alerts = make_poller(db, mh)

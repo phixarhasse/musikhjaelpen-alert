@@ -135,6 +135,19 @@ class Database:
                 raise
         return inserted
 
+    def forget_fundraiser(self, fundraiser_id: str) -> int:
+        """Deletes seen donations and poll progress so the next poll stores a fresh baseline."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                deleted = self._conn.execute("DELETE FROM donations WHERE fundraiser_id=?", (fundraiser_id,)).rowcount
+                self._conn.execute("DELETE FROM kv WHERE key=?", (f"poller:{fundraiser_id}",))
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+        return deleted
+
     def seen_keys(self, keys: list[str]) -> set[str]:
         if not keys:
             return set()

@@ -27,12 +27,13 @@ Alla inställningar, uppladdad media, kö och loggar sparas i mappen `data/` bre
 
 - **Status**: totalbelopp, mål, antal gåvor, API-status, kö och historik (spela upp igen).
 - **Pausa / Hoppa över / Töm kön** – pausade alerts köas och spelas när du återupptar.
+- **Rensa sparad data** (under *Bössa*): glömmer alla sparade gåvor för bössan och sparar en ny utgångspunkt. Gåvor som redan finns ger inga alerts, bara nya.
 - **Alert-nivåer**: olika gif, ljud, volym, text, visningstid, Hue-effekt och chattmeddelande beroende på belopp.
   Platshållare: `{name}`, `{amount}`, `{total}`, `{goal}`.
 - **Media**: ladda upp gif/webp/png/webm/mp4 och mp3/wav/ogg.
 - **Ljud** spelas i varje ansluten overlay, medan förhandslyssning spelas i adminsidans webbläsare. Öppna inte flera överlays med ljud på samma dator om du vill undvika dubbelt ljud. Vid återanslutning mitt i en alert återupptas bilden men ljudet startas inte om. Vanliga webbläsare kan kräva användarinteraktion eller tillstånd för automatisk ljuduppspelning.
 - **Cooldown** mellan alerts, overlay-färg/typsnitt/storlek, namn för anonyma givare.
-- **Typsnitt**: välj ett typsnitt eller ladda upp en egen TTF-, OTF-, WOFF- eller WOFF2-fil under *Bössa & overlay*. Spara för att använda valet. Förhandsvisningen visar de sparade inställningarna; installerade typsnitt måste finnas på datorn som kör overlayn.
+- **Typsnitt**: välj ett typsnitt eller ladda upp en egen TTF-, OTF-, WOFF- eller WOFF2-fil under *Overlay*. Spara för att använda valet. Förhandsvisningen visar de sparade inställningarna; installerade typsnitt måste finnas på datorn som kör overlayn.
 - **Logg** i realtid (sparas även i `data/logs/`).
 
 ### Twitch-chatt

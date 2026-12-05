@@ -279,6 +279,17 @@ def create_app(
                 "amount": entry.amount if entry else None, "donation_count": entry.donation_count if entry else None,
                 "goal": entry.goal if entry else None}
 
+    @app.post("/api/moneybox/reset")
+    async def reset_moneybox():
+        try:
+            fundraiser, deleted = await services.poller.reset()
+        except MHError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except Exception as exc:
+            log.warning("Moneybox reset failed: %r", exc)
+            raise HTTPException(502, "Kunde inte nå Musikhjälpen – se loggen för detaljer") from exc
+        return {"id": fundraiser.id, "title": fundraiser.title, "deleted": deleted}
+
     @app.get("/api/logs")
     async def logs(after: int = 0):
         lines, last = ring_buffer.since(after)

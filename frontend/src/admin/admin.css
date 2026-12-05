@@ -342,6 +342,9 @@ code {
 .error-text {
   color: var(--red);
 }
+.ok-text {
+  color: var(--green);
+}
 
 .tiers {
   display: grid;
