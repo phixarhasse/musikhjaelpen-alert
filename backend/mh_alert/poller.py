@@ -76,6 +76,8 @@ class Poller:
         self._fundraiser: Fundraiser | None = None
         self._etag: str | None = None
         self._wake = asyncio.Event()
+        # Keeps a reset from interleaving with a poll that is half way through processing.
+        self._lock = asyncio.Lock()
 
     def wake(self) -> None:
         """Poll immediately, e.g. after settings changed."""
@@ -87,7 +89,8 @@ class Poller:
             settings = self.get_settings()
             delay = settings.poll_interval_seconds
             try:
-                await self.tick()
+                async with self._lock:
+                    await self.tick()
                 self.status.consecutive_errors = 0
             except asyncio.CancelledError:
                 raise
@@ -105,6 +108,27 @@ class Poller:
             except asyncio.TimeoutError:
                 pass
             self._wake.clear()
+
+    async def reset(self) -> tuple[Fundraiser, int]:
+        """Forgets everything stored about the configured moneybox; the next poll re-baselines it.
+
+        Returns the moneybox and how many stored donations were removed.
+        """
+        async with self._lock:
+            settings = self.get_settings()
+            if not settings.moneybox.strip():
+                raise MHError("Ingen bössa konfigurerad")
+            fundraiser = self._fundraiser
+            if fundraiser is None or self.status.moneybox != settings.moneybox:
+                fundraiser = await self.client.resolve(settings.moneybox)
+            deleted = self.db.forget_fundraiser(fundraiser.id)
+            # Without the ETag the next poll gets a full response and stores the new baseline.
+            self._etag = None
+            self.status.detected_total = 0
+            self.status.last_change_at = None
+        log.info("Cleared stored data for %r (%d donations); storing a new baseline", fundraiser.title, deleted)
+        self.wake()
+        return fundraiser, deleted
 
     async def tick(self) -> None:
         settings = self.get_settings()

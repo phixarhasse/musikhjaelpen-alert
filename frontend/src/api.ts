@@ -94,6 +94,8 @@ export const api = {
     request<{ title: string; amount: number | null; donation_count: number | null }>(
       "POST", "/api/moneybox/check", { moneybox },
     ),
+  resetMoneybox: () =>
+    request<{ title: string; deleted: number }>("POST", "/api/moneybox/reset"),
   logs: (after: number) => request<{ lines: string[]; last: number }>("GET", `/api/logs?after=${after}`),
   testAlert: (name: string | null, amount: number | null) => request("POST", "/api/alerts/test", { name, amount }),
   skip: () => request("POST", "/api/alerts/skip"),

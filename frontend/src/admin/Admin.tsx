@@ -7,12 +7,6 @@ import MediaPanel from "./MediaPanel";
 import IntegrationsPanel from "./IntegrationsPanel";
 import "./admin.css";
 
-const ago = (ts: number | null) => {
-  if (!ts) return "aldrig";
-  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
-  return s < 60 ? `${s} s sedan` : s < 3600 ? `${Math.round(s / 60)} min sedan` : new Date(ts * 1000).toLocaleTimeString("sv-SE");
-};
-
 export default function Admin() {
   const [status, setStatus] = useState<Status | null>(null);
   const [offline, setOffline] = useState(false);
@@ -21,10 +15,15 @@ export default function Admin() {
   const [media, setMedia] = useState<Media>({ gifs: [], sounds: [], fonts: [] });
   const [uploadingFont, setUploadingFont] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const noticeTimer = useRef<number | undefined>(undefined);
+  const [check, setCheck] = useState<{ busy?: boolean; text: string; error?: boolean } | null>(null);
+  const [resetting, setResetting] = useState(false);
 
   const flash = useCallback((text: string, error = false) => {
     setNotice({ text, error });
-    window.setTimeout(() => setNotice(null), error ? 7000 : 3000);
+    // Restart the timer so an older notice's timeout can't hide a newer one early.
+    window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), error ? 7000 : 3000);
   }, []);
 
   const run = useCallback(
@@ -97,6 +96,29 @@ export default function Admin() {
     setUploadingFont(false);
   };
 
+  const checkMoneybox = async () => {
+    setCheck({ busy: true, text: "Kontrollerar…" });
+    try {
+      const r = await api.checkMoneybox(draft!.moneybox);
+      setCheck({ text: `✔ Hittade "${r.title}" – ${formatKr(r.amount)} kr från ${formatKr(r.donation_count)} gåvor` });
+    } catch (e) {
+      setCheck({ text: `⚠ ${(e as Error).message}`, error: true });
+    }
+  };
+
+  const resetMoneybox = async () => {
+    if (!confirm(
+      "Rensa sparad data om bössan?\n\nAlla gåvor som redan finns räknas som en ny utgångspunkt och ger inga alerts. "
+      + "Endast gåvor som kommer in efter detta ger alerts.",
+    )) return;
+    setResetting(true);
+    await run(async () => {
+      const r = await api.resetMoneybox();
+      flash(`Data för "${r.title}" rensad (${r.deleted} gåvor). En ny utgångspunkt sparas nu.`);
+    });
+    setResetting(false);
+  };
+
   if (!draft) {
     return <div className="admin loading">{offline ? "Kan inte nå mh-alert. Körs programmet?" : "Laddar…"}</div>;
   }
@@ -108,8 +130,8 @@ export default function Admin() {
     <div className="admin">
       <header className="topbar">
         <h1>Musikhjälpen Alert</h1>
-        <div className={`pill ${offline ? "bad" : p?.state === "ok" ? "live" : p?.state === "error" ? "bad" : "warn"}`}>
-          {offline ? "Appen svarar inte" : p?.state === "ok" ? "Online" : p?.state === "error" ? "Problem" : "Väntar på inställningar"}
+        <div className={`pill ${offline ? "bad" : p?.state === "error" ? "bad" : status?.paused ? "warn" : p?.state === "ok" ? "live" : "warn"}`}>
+          {offline ? "Appen svarar inte" : p?.state === "error" ? "Problem" : status?.paused ? "Pausad" : p?.state === "ok" ? "Online" : "Väntar på inställningar"}
         </div>
         <div className="spacer" />
         {status && (
@@ -132,7 +154,6 @@ export default function Admin() {
             <Stat label="Mål" value={p?.goal ? `${formatKr(p.goal)} kr` : "–"} />
             <Stat label="Antal gåvor" value={formatKr(p?.donation_count)} />
             <Stat label="Upptäckta sedan start" value={String(p?.detected_total ?? 0)} />
-            <Stat label="Senast kontrollerad" value={ago(p?.last_ok_at ?? null)} />
             <Stat label="Overlays anslutna" value={String(status?.overlays ?? 0)} warn={status?.overlays === 0} />
           </div>
           {p?.last_error && <p className="error-text">⚠ {p.last_error}{p.consecutive_errors > 1 ? ` (${p.consecutive_errors} gånger i rad)` : ""}</p>}
@@ -144,10 +165,57 @@ export default function Admin() {
                 </span>
               ))}
           </div>
+          <h3>Inställningar Bössa</h3>
+          <div className="form">
+            <label className="wide">
+              Bössans adress
+              <div className="row">
+                <input
+                  value={draft.moneybox}
+                  placeholder="https://bossan.musikhjalpen.se/min-bossa"
+                  onChange={(e) => {
+                    update({ moneybox: e.target.value });
+                    setCheck(null);
+                  }}
+                />
+                <button disabled={check?.busy || !draft.moneybox.trim()} onClick={checkMoneybox}>
+                  {check?.busy ? "Kontrollerar…" : "Kontrollera"}
+                </button>
+              </div>
+              {check && <span className={check.error ? "error-text" : check.busy ? "muted" : "ok-text"} role="status">{check.text}</span>}
+            </label>
+            <label>
+              Kontrollera var (sekunder)
+              <input type="number" min={2} step={1} value={draft.poll_interval_seconds}
+                onChange={(e) => update({ poll_interval_seconds: Number(e.target.value) })} />
+            </label>
+            <label>
+              Paus mellan alerts (sekunder)
+              <input type="number" min={0} step={0.5} value={draft.cooldown_seconds}
+                onChange={(e) => update({ cooldown_seconds: Number(e.target.value) })} />
+            </label>
+            <label className="wide">
+              Namn när givaren är anonym
+              <input value={draft.anonymous_name} onChange={(e) => update({ anonymous_name: e.target.value })} />
+            </label>
+          </div>
+          <h3>Sparad data</h3>
+          <p className="hint">
+            Rensa allt som sparats om bössan (sedda gåvor och räknare) och börja om från en ny utgångspunkt.
+            Befintliga gåvor ger inga alerts.
+          </p>
+          <button
+            className="danger"
+            disabled={resetting || !saved?.moneybox.trim() || saved.moneybox !== draft.moneybox}
+            title={saved && saved.moneybox !== draft.moneybox ? "Spara ändringarna först" : undefined}
+            onClick={resetMoneybox}
+          >
+            {resetting ? "Rensar…" : "Rensa sparad data"}
+          </button>
         </section>
 
         <section className="card">
-          <h2>Nu &amp; kö</h2>
+          <h2>Pågående &amp; kö</h2>
           <div className="now">{status?.current ? <>▶ {status.current.text}</> : <span className="muted">Inget visas just nu</span>}</div>
           <h3>
             Kö ({status?.queue.length ?? 0})
@@ -173,45 +241,9 @@ export default function Admin() {
           </ul>
         </section>
 
-        <TestAlertCard onSend={(name, amount) => run(() => api.testAlert(name, amount), "Testalert lagd i kön")} />
-
-        <section className="card span2">
-          <h2>Bössa &amp; overlay</h2>
+        <section className="card span3">
+          <h2>Overlay</h2>
           <div className="form">
-            <label>
-              Bössans adress
-              <div className="row">
-                <input
-                  value={draft.moneybox}
-                  placeholder="https://bossan.musikhjalpen.se/min-bossa"
-                  onChange={(e) => update({ moneybox: e.target.value })}
-                />
-                <button
-                  onClick={() =>
-                    run(async () => {
-                      const r = await api.checkMoneybox(draft.moneybox);
-                      flash(`Hittade "${r.title}" – ${formatKr(r.amount)} kr från ${r.donation_count} gåvor`);
-                    })
-                  }
-                >
-                  Kontrollera
-                </button>
-              </div>
-            </label>
-            <label>
-              Kontrollera var (sekunder)
-              <input type="number" min={2} step={1} value={draft.poll_interval_seconds}
-                onChange={(e) => update({ poll_interval_seconds: Number(e.target.value) })} />
-            </label>
-            <label>
-              Paus mellan alerts (sekunder)
-              <input type="number" min={0} step={0.5} value={draft.cooldown_seconds}
-                onChange={(e) => update({ cooldown_seconds: Number(e.target.value) })} />
-            </label>
-            <label>
-              Namn när givaren är anonym
-              <input value={draft.anonymous_name} onChange={(e) => update({ anonymous_name: e.target.value })} />
-            </label>
             <label>
               Textfärg
               <input type="color" value={draft.overlay.text_color}
@@ -251,6 +283,7 @@ export default function Admin() {
             <button className="link" onClick={() => navigator.clipboard?.writeText(overlayUrl).then(() => flash("Kopierad"))}>kopiera</button>{" "}
             <a href="/overlay?demo" target="_blank" rel="noreferrer">förhandsvisa</a>
           </p>
+          <TestAlertCard onSend={(name, amount) => run(() => api.testAlert(name, amount), "Testalert lagd i kön")} />
         </section>
 
         <TierEditor
@@ -291,8 +324,8 @@ function TestAlertCard({ onSend }: { onSend: (name: string | null, amount: numbe
   const [name, setName] = useState("Testa Testsson");
   const [amount, setAmount] = useState("100");
   return (
-    <section className="card">
-      <h2>Testa en alert</h2>
+    <>
+      <h3>Test</h3>
       <div className="form">
         <label>
           Namn (tomt = anonym)
@@ -309,7 +342,7 @@ function TestAlertCard({ onSend }: { onSend: (name: string | null, amount: numbe
           <button key={n} onClick={() => onSend(name.trim() || null, n)}>{n} kr</button>
         ))}
       </div>
-    </section>
+    </>
   );
 }
 
